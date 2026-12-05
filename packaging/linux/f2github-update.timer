@@ -1,0 +1,10 @@
+[Unit]
+Description=Run f2github hosts update periodically
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=__INTERVAL_SEC__
+Persistent=true
+
+[Install]
+WantedBy=timers.target

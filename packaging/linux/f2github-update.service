@@ -1,0 +1,8 @@
+[Unit]
+Description=f2github hosts update
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=__HELPER_PATH__ apply --quiet --mode probe
