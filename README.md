@@ -71,6 +71,17 @@ pnpm tauri build
 pnpm tauri icon assets/logo.png
 ```
 
+### 自签名测试包（Windows）
+
+发布版应使用受信任的代码签名证书；本地测试可用自签名证书。生成脚本会把 PFX 放到 `certs/`（已 gitignore），并把证书导入当前用户的受信任根，使 `Set-AuthenticodeSignature` 可用：
+
+```powershell
+./scripts/create-selfsigned-cert.ps1
+pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis
+```
+
+`tauri.conf.json` 的 `bundle.windows.signCommand` 会调用 `src-tauri/scripts/sign-windows.ps1` 给 sidecar、NSIS 插件和安装包签名。自签名证书只在你自己的机器上受信任，其他机器仍会看到 SmartScreen / 杀软提示，不能用于正式发布。CI 中如需同样效果，先执行证书生成脚本。
+
 ## 架构
 
 ```text

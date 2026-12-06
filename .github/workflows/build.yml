@@ -51,6 +51,10 @@ jobs:
           else
             bash ${{ matrix.helper_script }} ${{ matrix.target }}
           fi
+      - name: Create self-signed certificate for Windows test builds
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/create-selfsigned-cert.ps1
       - name: Build and publish bundles
         uses: tauri-apps/tauri-action@v0
         env:

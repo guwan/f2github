@@ -16,6 +16,11 @@ src-tauri/icons/ios/
 src-tauri/binaries/*
 !src-tauri/binaries/.gitkeep
 
+# local self-signed certificate (test only), downloaded toolchains and generated material
+certs/
+.cache/
+.release-local/
+
 # local state / logs
 *.log
 .DS_Store
