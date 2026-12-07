@@ -43,7 +43,7 @@ fn doh() -> Vec<String> {
     ]
 }
 fn interval() -> u32 {
-    60
+    720
 }
 fn delay() -> u64 {
     60
@@ -205,7 +205,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             schema_version: SUPPORTED_SCHEMA,
-            mode: Mode::Mirror,
+            mode: Mode::Probe,
             mirror_url: mirror(),
             probe: ProbeSettings::default(),
             domains: DomainsConfig::default(),

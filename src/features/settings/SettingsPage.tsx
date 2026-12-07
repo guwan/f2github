@@ -93,15 +93,6 @@ export function SettingsPage() {
           新的可解析 IP 会在下一轮更新中被发现并参与探测。
         </p>
         <div className="choice-row">
-          <label className={`choice ${draft.mode === 'mirror' ? 'selected' : ''}`}>
-            <input
-              type="radio"
-              name="mode"
-              checked={draft.mode === 'mirror'}
-              onChange={() => setDraft({ ...draft, mode: 'mirror' })}
-            />
-            <span><strong>镜像源</strong><small>读取 GitHub520 兼容列表，速度快</small></span>
-          </label>
           <label className={`choice ${draft.mode === 'probe' ? 'selected' : ''}`}>
             <input
               type="radio"
@@ -109,10 +100,19 @@ export function SettingsPage() {
               checked={draft.mode === 'probe'}
               onChange={() => setDraft({ ...draft, mode: 'probe' })}
             />
-            <span><strong>实测探测</strong><small>在本机完成 DoH + 三段探测，最多 45 秒</small></span>
+            <span><strong>DoH 实时解析（推荐）</strong><small>多源解析 + 三段探测，不依赖第三方镜像服务</small></span>
+          </label>
+          <label className={`choice ${draft.mode === 'mirror' ? 'selected' : ''}`}>
+            <input
+              type="radio"
+              name="mode"
+              checked={draft.mode === 'mirror'}
+              onChange={() => setDraft({ ...draft, mode: 'mirror' })}
+            />
+            <span><strong>镜像源</strong><small>读取 GitHub520 兼容列表，作为备选</small></span>
           </label>
         </div>
-        <Field label="镜像地址" hint="仅镜像模式使用；支持文本 hosts 列表。">
+        <Field label="镜像地址" hint="仅镜像模式使用；GitHub520 服务到期后可换成其他兼容列表。">
           <input
             className="input"
             value={draft.mirrorUrl}
@@ -152,7 +152,7 @@ export function SettingsPage() {
           />
           <span>启用定时更新</span>
         </label>
-        <Field label="刷新间隔" hint="固定枚举，避免过短间隔触发阻断。">
+        <Field label="刷新间隔" hint="GitHub IP 变化不频繁，默认 12 小时足够；过短间隔只会白白消耗探测预算。">
           <select
             className="input"
             value={draft.schedule.intervalMinutes}
