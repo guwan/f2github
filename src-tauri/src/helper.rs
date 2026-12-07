@@ -147,7 +147,7 @@ fn shell_quote(value: &str) -> String {
 }
 
 #[cfg(target_os = "windows")]
-fn run_elevated(path: &Path, args: &[String]) -> CoreResult<()> {
+fn run_elevated(path: &Path, args: &[String], result_path: &Path) -> CoreResult<()> {
     use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE};
     use windows_sys::Win32::System::Threading::{
         GetExitCodeProcess, WaitForSingleObject, INFINITE,
@@ -157,14 +157,29 @@ fn run_elevated(path: &Path, args: &[String]) -> CoreResult<()> {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
+    let quote_arg = |value: &str| {
+        if value.contains(' ') || value.contains('\t') {
+            format!("\"{}\"", value.replace('"', "\\\""))
+        } else {
+            value.to_string()
+        }
+    };
+    let mut elevated_args = args.to_vec();
+    elevated_args.push("--result".to_string());
+    elevated_args.push(result_path.to_string_lossy().into_owned());
+    let params_text = elevated_args
+        .iter()
+        .map(|arg| quote_arg(arg))
+        .collect::<Vec<_>>()
+        .join(" ");
+
     let verb: Vec<u16> = "runas\0".encode_utf16().collect();
     let file: Vec<u16> = path
         .to_string_lossy()
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
-    let params: Vec<u16> = args
-        .join(" ")
+    let params: Vec<u16> = params_text
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
@@ -196,7 +211,15 @@ fn run_elevated(path: &Path, args: &[String]) -> CoreResult<()> {
             GetExitCodeProcess(handle, &mut code);
             CloseHandle(handle);
             if code != 0 {
-                return Err(CoreError::Internal(format!("Helper 退出码 {code}")));
+                if let Ok(text) = std::fs::read_to_string(result_path) {
+                    if let Ok(result) = serde_json::from_str::<HelperResult>(&text) {
+                        result.into_core()?;
+                    }
+                }
+                return Err(CoreError::Internal(format!(
+                    "Helper 退出码 {code}，且状态文件不可读: {}",
+                    result_path.display()
+                )));
             }
         }
     }
@@ -269,7 +292,8 @@ pub async fn apply(
     {
         let payload = payload_arg(block);
         args.extend_from_slice(&payload);
-        run_elevated(&path, &args)?;
+        let result_path = data_dir().join("last-run.json");
+        run_elevated(&path, &args, &result_path)?;
         return read_last_run(&data_dir())?.into_core();
     }
 
@@ -293,7 +317,8 @@ pub async fn restore(app: &AppHandle) -> CoreResult<HelperResult> {
 
     #[cfg(target_os = "windows")]
     {
-        run_elevated(&path, &args)?;
+        let result_path = data_dir().join("last-run.json");
+        run_elevated(&path, &args, &result_path)?;
         return read_last_run(&data_dir())?.into_core();
     }
 
@@ -316,7 +341,8 @@ pub async fn schedule(app: &AppHandle, args: &[String]) -> CoreResult<HelperResu
 
     #[cfg(target_os = "windows")]
     {
-        run_elevated(&path, args)?;
+        let result_path = data_dir().join("last-run.json");
+        run_elevated(&path, args, &result_path)?;
         return read_last_run(&data_dir())?.into_core();
     }
 

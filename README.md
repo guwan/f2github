@@ -73,16 +73,17 @@ pnpm tauri icon assets/logo.svg
 cp src-tauri/icons/icon.png assets/logo.png
 ```
 
-### 自签名测试包（Windows）
+### Windows 代码签名
 
-发布版应使用受信任的代码签名证书；本地测试可用自签名证书。生成脚本会把 PFX 放到 `certs/`（已 gitignore），并把证书导入当前用户的受信任根，使 `Set-AuthenticodeSignature` 可用：
+默认构建和 GitHub Actions 都**不做代码签名**，避免 CI 依赖证书或卡在证书导入步骤。未签名安装包首次运行可能触发 SmartScreen 提示。
+
+如需本地测试自签名，可手动执行：
 
 ```powershell
 ./scripts/create-selfsigned-cert.ps1
-pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis
 ```
 
-`tauri.conf.json` 的 `bundle.windows.signCommand` 会调用 `src-tauri/scripts/sign-windows.ps1` 给 sidecar、NSIS 插件和安装包签名。自签名证书只在你自己的机器上受信任，其他机器仍会看到 SmartScreen / 杀软提示，不能用于正式发布。CI 中如需同样效果，先执行证书生成脚本。
+该脚本只生成本地测试 PFX 并导入当前用户证书存储。脚本 `src-tauri/scripts/sign-windows.ps1` 保留给临时测试：需要时自行在 `tauri.conf.json` 的 `bundle.windows` 下添加 `signCommand` 指向它。自签名证书不能用于正式发布。
 
 ### GitHub Actions 自动发布
 
@@ -97,7 +98,7 @@ pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis
 - `TAURI_SIGNING_PRIVATE_KEY`：更新器私钥，必须与 `tauri.conf.json` 的 `pubkey` 配对
 - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`：私钥密码；如果私钥没有密码，可不设置
 
-工作流会自动创建或更新 `v<版本号>` Release，上传 Windows / macOS / Linux 安装包与 updater 所需的 `latest.json`。Windows 构建仍使用自签名测试证书；正式分发时请替换为受信任的代码签名证书。
+工作流会自动创建或更新 `v<版本号>` Release，上传 Windows / macOS / Linux 安装包与 updater 所需的 `latest.json`。Windows 构建默认不签名；正式分发时请配置受信任的代码签名证书。
 
 ## 架构
 

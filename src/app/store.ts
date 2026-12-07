@@ -110,7 +110,12 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   cancelUpdate: async () => {
     try {
-      await api.cancelUpdate();
+      const cancelled = await api.cancelUpdate();
+      if (cancelled) {
+        set({ running: false, stage: { stage: 'done', total: 1, done: 1 }, error: null });
+      } else {
+        await get().load();
+      }
     } catch (error) {
       set({ error: toMessage(error) });
     }

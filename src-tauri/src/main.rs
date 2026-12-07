@@ -130,6 +130,7 @@ fn main() {
             app.manage(AppState {
                 shared,
                 running: Arc::new(Mutex::new(None)),
+                cancel_requested: Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 _log_guard: Some(log_guard),
                 _tray: Some(tray),
             });

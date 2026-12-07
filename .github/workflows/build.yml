@@ -54,10 +54,6 @@ jobs:
           else
             bash ${{ matrix.helper_script }} ${{ matrix.target }}
           fi
-      - name: Create self-signed certificate for Windows test builds
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./scripts/create-selfsigned-cert.ps1
       - name: Build and publish bundles
         uses: tauri-apps/tauri-action@v1
         env:
@@ -68,7 +64,7 @@ jobs:
           tagName: v__VERSION__
           releaseName: f2github v__VERSION__
           releaseBody: |
-            由 GitHub Actions 自动构建。请按平台选择安装包；Windows 自签名测试包仍可能触发 SmartScreen 提示。
+            由 GitHub Actions 自动构建。请按平台选择安装包；Windows 安装包未做代码签名，首次运行可能触发 SmartScreen 提示。
           releaseDraft: false
           prerelease: false
           generateReleaseNotes: true

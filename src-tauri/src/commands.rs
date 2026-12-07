@@ -10,6 +10,7 @@ use f2gh_core::planner;
 use f2gh_core::types::{BlockPlan, Mode, ProbeRow, UpdateReport};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, State};
@@ -232,19 +233,31 @@ async fn run_update(
     app: AppHandle,
     shared: SharedState,
     running: Arc<Mutex<Option<JoinHandle<()>>>>,
+    cancel: Arc<AtomicBool>,
     opts: UpdateOpts,
 ) {
-    let result = execute_update(&app, &shared, opts).await;
+    let result = execute_update(&app, &shared, &cancel, opts).await;
     if let Err(error) = result {
         emit(&app, "update://error", error.payload());
     }
     *running.lock().await = None;
 }
 
-async fn execute_update(app: &AppHandle, shared: &SharedState, opts: UpdateOpts) -> CoreResult<()> {
+async fn execute_update(
+    app: &AppHandle,
+    shared: &SharedState,
+    cancel: &AtomicBool,
+    opts: UpdateOpts,
+) -> CoreResult<()> {
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(());
+    }
     let started = Instant::now();
     let started_at = Utc::now().to_rfc3339();
     let (plan, rows, mode, _warnings) = compute(Some(app), shared, &opts).await?;
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(());
+    }
 
     if opts.dry_run {
         let report = UpdateReport {
@@ -279,6 +292,9 @@ async fn execute_update(app: &AppHandle, shared: &SharedState, opts: UpdateOpts)
         Mode::Probe => "probe",
     };
     let applied: HelperResult = helper::apply(app, &plan.block, mode_name, false).await?;
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(());
+    }
 
     emit(
         app,
@@ -373,10 +389,12 @@ pub async fn start_update(
     if running.is_some() {
         return Err(ErrorPayload::new("E9001", "已有更新任务正在运行", None));
     }
+    state.cancel_requested.store(false, Ordering::Relaxed);
     let task = tokio::spawn(run_update(
         app,
         state.shared.clone(),
         state.running.clone(),
+        state.cancel_requested.clone(),
         opts,
     ));
     *running = Some(task);
@@ -388,6 +406,7 @@ pub async fn cancel_update(state: State<'_, AppState>) -> Result<bool, ErrorPayl
     let mut running = state.running.lock().await;
     match running.take() {
         Some(task) => {
+            state.cancel_requested.store(true, Ordering::Relaxed);
             task.abort();
             Ok(true)
         }

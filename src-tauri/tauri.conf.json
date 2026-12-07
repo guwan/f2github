@@ -44,17 +44,6 @@
       "nsis": {
         "installMode": "currentUser",
         "languages": ["SimpChinese", "English"]
-      },
-      "signCommand": {
-        "cmd": "powershell.exe",
-        "args": [
-          "-NoProfile",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-File",
-          "scripts/sign-windows.ps1",
-          "%1"
-        ]
       }
     },
     "macOS": {

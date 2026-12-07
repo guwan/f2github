@@ -16,13 +16,17 @@ use f2gh_core::{planner, resolver, VERSION};
 use serde::Serialize;
 use std::fs;
 use std::io::Read;
+use std::path::PathBuf;
+use std::sync::OnceLock;
 
-const USAGE: &str = "usage: f2gh-helper apply [--mode mirror|probe] [--quiet] [--dry-run] [--stdin|--payload <base64>] [--delay <sec>]\n\
+const USAGE: &str = "usage: f2gh-helper apply [--mode mirror|probe] [--quiet] [--dry-run] [--stdin|--payload <base64>] [--delay <sec>] [--result <path>]\n\
        f2gh-helper restore [--quiet]\n\
        f2gh-helper status\n\
        f2gh-helper schedule-install --interval <min> [--logon] [--delay <sec>]\n\
        f2gh-helper schedule-remove\n\
        f2gh-helper version";
+
+static RESULT_PATH: OnceLock<PathBuf> = OnceLock::new();
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -59,14 +63,34 @@ impl Output {
 fn finish(output: Output, exit_code: i32) -> ! {
     let json = serde_json::to_string(&output).unwrap_or_else(|_| "{\"ok\":false}".to_string());
     println!("{json}");
-    let _ = fs::create_dir_all(data_dir());
-    let _ = fs::write(data_dir().join("last-run.json"), &json);
+    let path = RESULT_PATH
+        .get()
+        .cloned()
+        .unwrap_or_else(|| data_dir().join("last-run.json"));
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            let _ = fs::create_dir_all(parent);
+        }
+    }
+    let _ = fs::write(path, &json);
     std::process::exit(exit_code);
 }
 
 #[tokio::main]
 async fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(index) = args.iter().position(|arg| arg == "--result") {
+        match args.get(index + 1) {
+            Some(path) => {
+                let _ = RESULT_PATH.set(PathBuf::from(path));
+                args.drain(index..=index + 1);
+            }
+            None => {
+                eprintln!("--result 缺少参数");
+                std::process::exit(2);
+            }
+        }
+    }
     match dispatch(&args).await {
         Ok(output) => finish(output, 0),
         Err(error) => {
