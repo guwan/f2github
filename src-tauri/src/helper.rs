@@ -92,6 +92,7 @@ fn parse_output(stdout: &str) -> CoreResult<HelperResult> {
         .ok_or_else(|| CoreError::Internal(format!("Helper 未返回 JSON: {}", stdout.trim())))
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 fn read_last_run(data_dir: &Path) -> CoreResult<HelperResult> {
     let text = std::fs::read_to_string(data_dir.join("last-run.json"))
         .map_err(|error| CoreError::Internal(format!("无法读取 Helper 状态文件: {error}")))?;
@@ -132,6 +133,7 @@ async fn run_direct(
     result.into_core()
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 fn payload_arg(block: &str) -> [String; 2] {
     [
         "--payload".to_string(),
@@ -139,7 +141,7 @@ fn payload_arg(block: &str) -> [String; 2] {
     ]
 }
 
-#[allow(dead_code)]
+#[cfg(target_os = "macos")]
 fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
@@ -201,11 +203,6 @@ fn run_elevated(path: &Path, args: &[String]) -> CoreResult<()> {
     Ok(())
 }
 
-#[cfg(not(target_os = "windows"))]
-fn run_elevated(_path: &Path, _args: &[String]) -> CoreResult<()> {
-    Err(CoreError::PermissionDenied)
-}
-
 #[cfg(target_os = "macos")]
 fn run_privileged(
     path: &Path,
@@ -249,43 +246,6 @@ fn run_privileged(
         }
     }
     read_last_run(&data_dir())
-}
-
-#[cfg(target_os = "linux")]
-fn run_privileged(
-    path: &Path,
-    args: &[String],
-    stdin_block: Option<&str>,
-) -> CoreResult<HelperResult> {
-    let mut command = std::process::Command::new("pkexec");
-    command.arg(path).args(args);
-    if stdin_block.is_some() {
-        command.arg("--stdin");
-    }
-    let mut child = command
-        .stdin(if stdin_block.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| CoreError::Internal(format!("pkexec 启动失败: {error}")))?;
-    if let (Some(block), Some(mut writer)) = (stdin_block, child.stdin.take()) {
-        use std::io::Write;
-        writer
-            .write_all(block.as_bytes())
-            .map_err(|error| CoreError::Internal(error.to_string()))?;
-    }
-    let output = child
-        .wait_with_output()
-        .map_err(|error| CoreError::Internal(error.to_string()))?;
-    if output.status.code() == Some(126) || output.status.code() == Some(127) {
-        return Err(CoreError::PermissionDenied);
-    }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    parse_output(&stdout)?.into_core()
 }
 
 pub async fn apply(
