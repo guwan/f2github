@@ -76,6 +76,7 @@ export interface HostsConfig {
 export interface UiConfig {
   startMinimized: boolean;
   closeToTray: boolean;
+  autostart: boolean;
   locale: 'zh-CN' | 'en-US';
 }
 

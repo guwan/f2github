@@ -337,12 +337,30 @@ pub async fn get_state(state: State<'_, AppState>) -> Result<AppStateView, Error
 
 #[tauri::command]
 pub async fn save_config(
+    app: AppHandle,
     config: Config,
     state: State<'_, AppState>,
 ) -> Result<Config, ErrorPayload> {
+    let previous_autostart = state.shared.config.read().ui.autostart;
     let normalized = save(&state.shared.data_dir, &config).map_err(|error| error.payload())?;
     *state.shared.config.write() = normalized.clone();
+
+    if normalized.ui.autostart != previous_autostart {
+        apply_autostart(&app, normalized.ui.autostart)?;
+    }
     Ok(normalized)
+}
+
+fn apply_autostart(app: &AppHandle, enabled: bool) -> Result<(), ErrorPayload> {
+    use tauri_plugin_autostart::ManagerExt;
+
+    let manager = app.autolaunch();
+    let result = if enabled {
+        manager.enable()
+    } else {
+        manager.disable()
+    };
+    result.map_err(|error| ErrorPayload::new("E9001", format!("开机启动设置失败: {error}"), None))
 }
 
 #[tauri::command]

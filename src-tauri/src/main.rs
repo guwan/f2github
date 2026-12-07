@@ -16,6 +16,23 @@ use tauri::Manager;
 use tauri_plugin_autostart::MacosLauncher;
 use tokio::sync::Mutex;
 
+fn apply_autostart_on_boot(app: &tauri::App, enabled: bool) {
+    use tauri_plugin_autostart::ManagerExt;
+
+    let manager = app.autolaunch();
+    let result = if enabled {
+        manager.enable()
+    } else {
+        match manager.is_enabled() {
+            Ok(true) => manager.disable(),
+            _ => Ok(()),
+        }
+    };
+    if let Err(error) = result {
+        tracing::warn!("应用开机启动设置失败: {error}");
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -36,6 +53,7 @@ fn main() {
             for warning in loaded.warnings {
                 tracing::warn!("{warning}");
             }
+            apply_autostart_on_boot(app, loaded.config.ui.autostart);
 
             let shared = SharedState {
                 config: Arc::new(RwLock::new(loaded.config)),

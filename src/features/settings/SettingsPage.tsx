@@ -88,6 +88,10 @@ export function SettingsPage() {
 
       <div className="card">
         <div className="card-title"><h2>取 IP 方式</h2></div>
+        <p className="muted">
+          IP 来源：镜像列表 + DoH 实时解析 + 系统 DNS + 内置兜底池；每次手动/定时更新都会重新解析，
+          新的可解析 IP 会在下一轮更新中被发现并参与探测。
+        </p>
         <div className="choice-row">
           <label className={`choice ${draft.mode === 'mirror' ? 'selected' : ''}`}>
             <input
@@ -206,6 +210,14 @@ export function SettingsPage() {
 
       <div className="card">
         <div className="card-title"><h2>启动与托盘</h2></div>
+        <label className="switch-row">
+          <input
+            type="checkbox"
+            checked={draft.ui.autostart}
+            onChange={(event) => setDraft({ ...draft, ui: { ...draft.ui, autostart: event.target.checked } })}
+          />
+          <span>开机自动启动（登录时启动应用）</span>
+        </label>
         <label className="switch-row">
           <input
             type="checkbox"
