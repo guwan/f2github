@@ -23,21 +23,81 @@ pub fn hosts_path() -> PathBuf {
     }
 }
 
+fn locked(error: impl std::fmt::Display, op: &str, path: &Path) -> CoreError {
+    CoreError::HostsLocked(format!("{op} {}: {}", path.display(), error))
+}
+
+#[cfg(windows)]
+fn clear_readonly(path: &Path) -> CoreResult<u32> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileAttributesW, SetFileAttributesW, FILE_ATTRIBUTE_READONLY,
+    };
+
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let attrs = unsafe { GetFileAttributesW(wide.as_ptr()) };
+    if attrs == u32::MAX {
+        return Err(locked(
+            std::io::Error::last_os_error(),
+            "读取文件属性失败",
+            path,
+        ));
+    }
+    if attrs & FILE_ATTRIBUTE_READONLY != 0 {
+        let cleared = attrs & !FILE_ATTRIBUTE_READONLY;
+        if unsafe { SetFileAttributesW(wide.as_ptr(), cleared) } == 0 {
+            return Err(locked(
+                std::io::Error::last_os_error(),
+                "清除只读属性失败",
+                path,
+            ));
+        }
+    }
+    Ok(attrs)
+}
+
+#[cfg(windows)]
+fn restore_attributes(path: &Path, attrs: u32) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::SetFileAttributesW;
+
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        SetFileAttributesW(wide.as_ptr(), attrs);
+    }
+}
+
+#[cfg(not(windows))]
+fn clear_readonly(_path: &Path) -> CoreResult<u32> {
+    Ok(0)
+}
+
+#[cfg(not(windows))]
+fn restore_attributes(_path: &Path, _attrs: u32) {}
+
 fn timestamp() -> String {
     chrono::Local::now().format("%Y%m%d-%H%M%S").to_string()
 }
 
 fn backup(original: &str, data_dir: &Path, keep: u32) -> CoreResult<String> {
     let dir = backup_dir(data_dir);
-    fs::create_dir_all(&dir).map_err(|error| CoreError::HostsLocked(error.to_string()))?;
+    fs::create_dir_all(&dir).map_err(|error| locked(error, "创建备份目录失败", &dir))?;
     let name = format!("hosts.{}", timestamp());
-    fs::write(dir.join(&name), original)
-        .map_err(|error| CoreError::HostsLocked(error.to_string()))?;
-    fs::write(dir.join("hosts.last"), original)
-        .map_err(|error| CoreError::HostsLocked(error.to_string()))?;
+    let current = dir.join(&name);
+    fs::write(&current, original).map_err(|error| locked(error, "写入备份失败", &current))?;
+    let last = dir.join("hosts.last");
+    fs::write(&last, original).map_err(|error| locked(error, "写入最近备份失败", &last))?;
 
     let mut others: Vec<PathBuf> = fs::read_dir(&dir)
-        .map_err(|error| CoreError::HostsLocked(error.to_string()))?
+        .map_err(|error| locked(error, "读取备份目录失败", &dir))?
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().to_string_lossy().to_string();
@@ -59,21 +119,31 @@ fn backup(original: &str, data_dir: &Path, keep: u32) -> CoreResult<String> {
 fn write_atomic(path: &Path, content: &str) -> CoreResult<Vec<String>> {
     let mut warnings = Vec::new();
     let tmp = path.with_extension("f2gh.tmp");
-    fs::write(&tmp, content).map_err(|error| CoreError::HostsLocked(error.to_string()))?;
+    let _ = fs::remove_file(&tmp);
+    fs::write(&tmp, content).map_err(|error| locked(error, "写入临时文件失败", &tmp))?;
     fs::File::open(&tmp)
         .and_then(|file| file.sync_all())
-        .map_err(|error| CoreError::HostsLocked(error.to_string()))?;
+        .map_err(|error| locked(error, "同步临时文件失败", &tmp))?;
 
     if fs::rename(&tmp, path).is_err() {
-        warnings.push("rename 失败，已退化为复制写入（hosts 可能被其他程序占用）".to_string());
-        fs::copy(&tmp, path).map_err(|error| CoreError::HostsLocked(error.to_string()))?;
-        fs::File::open(path)
-            .and_then(|file| file.set_len(content.len() as u64))
-            .map_err(|error| CoreError::HostsLocked(error.to_string()))?;
+        warnings.push("系统不允许直接替换，已改用复制写入".to_string());
+        let attrs = clear_readonly(path)?;
+        let copy_result = (|| -> CoreResult<()> {
+            fs::copy(&tmp, path).map_err(|error| locked(error, "写入 hosts 失败", path))?;
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .open(path)
+                .map_err(|error| locked(error, "打开 hosts 失败", path))?;
+            file.set_len(content.len() as u64)
+                .map_err(|error| locked(error, "调整 hosts 长度失败", path))?;
+            Ok(())
+        })();
+        restore_attributes(path, attrs);
+        copy_result?;
         let _ = fs::remove_file(&tmp);
     }
 
-    let written = fs::read(path).map_err(|error| CoreError::HostsLocked(error.to_string()))?;
+    let written = fs::read(path).map_err(|error| locked(error, "读取 hosts 校验失败", path))?;
     if written.len() != content.len() {
         return Err(CoreError::HostsLocked("写入后文件大小校验失败".to_string()));
     }
@@ -121,8 +191,8 @@ pub fn apply(
     dry_run: bool,
 ) -> CoreResult<(WriteOutcome, usize)> {
     let path = hosts_path();
-    let original =
-        fs::read_to_string(&path).map_err(|error| CoreError::HostsLocked(error.to_string()))?;
+    let original = fs::read_to_string(&path)
+        .map_err(|error| locked(error, "读取 hosts 失败", &path))?;
     let content = block::apply_block(&original, block_text, config.hosts.cleanup_foreign)?;
     let count = block::parse_entries(&content).len();
 
@@ -150,8 +220,13 @@ pub fn apply(
 
 pub fn restore(data_dir: &Path) -> CoreResult<String> {
     let last = backup_dir(data_dir).join("hosts.last");
-    let content = fs::read_to_string(&last)
-        .map_err(|_| CoreError::HostsLocked("无备份：hosts.last 不存在".to_string()))?;
+    let content = fs::read_to_string(&last).map_err(|error| {
+        locked(
+            format!("{error}；请先执行一次更新生成备份"),
+            "读取最近备份失败",
+            &last,
+        )
+    })?;
     write_atomic(&hosts_path(), &content)?;
     flush_dns();
     Ok("已恢复最近备份".to_string())
