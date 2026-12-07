@@ -976,7 +976,6 @@ dependencies = [
 name = "f2gh-core"
 version = "1.0.0"
 dependencies = [
- "chrono",
  "parking_lot",
  "reqwest 0.12.28",
  "serde",
