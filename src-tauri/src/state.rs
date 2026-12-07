@@ -4,6 +4,8 @@ use f2gh_core::types::UpdateReport;
 use parking_lot::RwLock;
 use std::path::PathBuf;
 use std::sync::Arc;
+use tauri::tray::TrayIcon;
+use tauri::Wry;
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 use tracing_appender::non_blocking::WorkerGuard;
@@ -21,4 +23,6 @@ pub struct AppState {
     pub shared: SharedState,
     pub running: Arc<Mutex<Option<JoinHandle<()>>>>,
     pub _log_guard: Option<WorkerGuard>,
+    /// 持有托盘图标，防止退出 setup 后被 Drop 导致图标消失。
+    pub _tray: Option<TrayIcon<Wry>>,
 }

@@ -12,7 +12,11 @@ mod state;
 use parking_lot::RwLock;
 use state::{AppState, SharedState};
 use std::sync::Arc;
-use tauri::Manager;
+use tauri::{
+    menu::{Menu, MenuId, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    Emitter, Manager,
+};
 use tauri_plugin_autostart::MacosLauncher;
 use tokio::sync::Mutex;
 
@@ -55,20 +59,97 @@ fn main() {
             }
             apply_autostart_on_boot(app, loaded.config.ui.autostart);
 
+            let start_minimized = loaded.config.ui.start_minimized;
             let shared = SharedState {
                 config: Arc::new(RwLock::new(loaded.config)),
                 last_report: Arc::new(RwLock::new(None)),
                 cache: prober::Cache::default(),
                 data_dir,
             };
+
+            let show_id = MenuId::from("tray.show");
+            let update_id = MenuId::from("tray.update");
+            let quit_id = MenuId::from("tray.quit");
+            let show_item = MenuItem::with_id(
+                app,
+                show_id.clone(),
+                "显示 / 隐藏主窗口",
+                true,
+                None::<&str>,
+            )?;
+            let update_item =
+                MenuItem::with_id(app, update_id.clone(), "立即更新", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, quit_id.clone(), "退出", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_item, &update_item, &quit_item])?;
+
+            let mut tray_builder = TrayIconBuilder::new()
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .tooltip("f2github — 点击显示，右键菜单")
+                .on_menu_event(move |app, event| match event.id() {
+                    id if id == &show_id => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            if window.is_visible().unwrap_or(false) {
+                                let _ = window.hide();
+                            } else {
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                            }
+                        }
+                    }
+                    id if id == &update_id => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                        let _ = app.emit("tray://update", ());
+                    }
+                    id if id == &quit_id => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        let app = tray.app_handle();
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                    }
+                });
+            if let Some(icon) = app.default_window_icon().cloned() {
+                tray_builder = tray_builder.icon(icon);
+            }
+            let tray = tray_builder.build(app)?;
+
+            let config_for_window = shared.config.clone();
             app.manage(AppState {
                 shared,
                 running: Arc::new(Mutex::new(None)),
                 _log_guard: Some(log_guard),
+                _tray: Some(tray),
             });
 
             if let Some(window) = app.get_webview_window("main") {
-                window.show()?;
+                let window_for_event = window.clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        if config_for_window.read().ui.close_to_tray {
+                            api.prevent_close();
+                            let _ = window_for_event.hide();
+                        }
+                    }
+                });
+
+                if start_minimized {
+                    window.hide()?;
+                } else {
+                    window.show()?;
+                }
             }
             Ok(())
         })

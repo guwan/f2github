@@ -13,6 +13,7 @@ f2github 只解决一个很窄的问题：GitHub 相关域名被解析到不可�
 - 受控 hosts 块：幂等替换、自动备份、一键还原，不动第三方工具写入的段
 - UI / Core / 特权 Helper 三层分离；WebView 无特权，不授予 shell 执行能力
 - Windows 任务计划 / Linux systemd timer 定时刷新（macOS v1.0 使用授权框手动刷新）
+- 系统托盘：点击显示/聚焦，右键菜单显示/隐藏、立即更新、退出；支持关闭到托盘与启动最小化
 - 零遥测：不上传域名、IP、指纹或任何使用数据
 
 ## 明确不做
@@ -65,10 +66,11 @@ cargo check --workspace
 pnpm tauri build
 ```
 
-首次生成 Tauri 图标：
+从 SVG 源文件重新生成 Tauri 图标：
 
 ```bash
-pnpm tauri icon assets/logo.png
+pnpm tauri icon assets/logo.svg
+cp src-tauri/icons/icon.png assets/logo.png
 ```
 
 ### 自签名测试包（Windows）
@@ -81,6 +83,21 @@ pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis
 ```
 
 `tauri.conf.json` 的 `bundle.windows.signCommand` 会调用 `src-tauri/scripts/sign-windows.ps1` 给 sidecar、NSIS 插件和安装包签名。自签名证书只在你自己的机器上受信任，其他机器仍会看到 SmartScreen / 杀软提示，不能用于正式发布。CI 中如需同样效果，先执行证书生成脚本。
+
+### GitHub Actions 自动发布
+
+`.github/workflows/build.yml` 会在以下情况构建并上传安装包到 GitHub Releases：
+
+- 向 `release/**` 分支推送，例如 `release/v1.0.1`
+- 推送 `v*` 标签，例如 `v1.0.1`
+- 在 Actions 页面手动运行 workflow，并选择任意分支
+
+发布前需要在仓库 **Settings → Secrets and variables → Actions** 配置：
+
+- `TAURI_SIGNING_PRIVATE_KEY`：更新器私钥，必须与 `tauri.conf.json` 的 `pubkey` 配对
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`：私钥密码；如果私钥没有密码，可不设置
+
+工作流会自动创建或更新 `v<版本号>` Release，上传 Windows / macOS / Linux 安装包与 updater 所需的 `latest.json`。Windows 构建仍使用自签名测试证书；正式分发时请替换为受信任的代码签名证书。
 
 ## 架构
 

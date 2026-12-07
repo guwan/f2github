@@ -2,11 +2,16 @@ name: Build release bundles
 
 on:
   push:
+    branches: ['release/**']
     tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -41,7 +46,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils
       - run: pnpm install --frozen-lockfile
       - name: Build privileged helper sidecar
         shell: bash
@@ -56,14 +61,20 @@ jobs:
         shell: pwsh
         run: ./scripts/create-selfsigned-cert.ps1
       - name: Build and publish bundles
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: f2github ${{ github.ref_name }}
-          releaseDraft: true
+          tagName: v__VERSION__
+          releaseName: f2github v__VERSION__
+          releaseBody: |
+            由 GitHub Actions 自动构建。请按平台选择安装包；Windows 自签名测试包仍可能触发 SmartScreen 提示。
+          releaseDraft: false
           prerelease: false
+          generateReleaseNotes: true
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
+          uploadWorkflowArtifacts: true
           args: --target ${{ matrix.target }}

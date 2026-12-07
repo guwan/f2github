@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { ExternalLink, FolderOpen, RefreshCw } from 'lucide-react';
 import { useAppStore } from '../../app/store';
+import logoUrl from '../../../assets/logo.svg';
 
 export function AboutPage() {
   const diagnostics = useAppStore((s) => s.diagnostics);
@@ -58,7 +59,13 @@ export function AboutPage() {
       </div>
 
       <div className="card">
-        <div className="card-title"><h2>f2github</h2></div>
+        <div className="about-brand">
+          <img src={logoUrl} alt="f2github logo" />
+          <div>
+            <h2>f2github</h2>
+            <span className="muted">Fast to GitHub</span>
+          </div>
+        </div>
         <p>跨平台、可配置、按计划自动维护 GitHub 相关域名 hosts 记录的桌面工具。</p>
         <p className="muted">仅修改由 f2github 管理的 hosts 块，不使用代理、不安装证书、不上传任何数据。</p>
         <ul className="link-list">

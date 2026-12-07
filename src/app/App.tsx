@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import type { UnlistenFn } from '@tauri-apps/api/event';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { listenUpdateEvents } from '../shared/ipc';
 import { ERROR_HINT } from '../shared/format';
 import { routes, type TabId } from './routes';
@@ -9,6 +9,7 @@ import { StatusPage } from '../features/status/StatusPage';
 import { SettingsPage } from '../features/settings/SettingsPage';
 import { LogPage } from '../features/log/LogPage';
 import { AboutPage } from '../features/about/AboutPage';
+import logoUrl from '../../assets/logo.svg';
 
 export default function App() {
   const [tab, setTab] = useState<TabId>('status');
@@ -27,15 +28,24 @@ export default function App() {
     let unlisteners: UnlistenFn[] = [];
 
     void load();
-    void listenUpdateEvents({
-      onStage: handleStage,
-      onRow: handleRow,
-      onLog: handleLog,
-      onDone: (report) => void handleDone(report),
-      onError: setError,
-    }).then((list) => {
-      if (cancelled) list.forEach((fn) => fn());
-      else unlisteners = list;
+    void Promise.all([
+      listenUpdateEvents({
+        onStage: handleStage,
+        onRow: handleRow,
+        onLog: handleLog,
+        onDone: (report) => void handleDone(report),
+        onError: setError,
+      }),
+      listen('tray://update', () => {
+        void useAppStore.getState().startUpdate();
+      }),
+    ]).then(([updateUnlisteners, trayUnlisten]) => {
+      if (cancelled) {
+        updateUnlisteners.forEach((fn) => fn());
+        trayUnlisten();
+      } else {
+        unlisteners = [...updateUnlisteners, trayUnlisten];
+      }
     });
 
     return () => {
@@ -48,7 +58,7 @@ export default function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-mark">f2</span>
+          <img className="brand-logo" src={logoUrl} alt="f2github logo" />
           <div>
             <strong>f2github</strong>
             <small>Fast to GitHub</small>
