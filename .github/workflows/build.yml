@@ -64,7 +64,9 @@ jobs:
           tagName: v__VERSION__
           releaseName: f2github v__VERSION__
           releaseBody: |
-            由 GitHub Actions 自动构建。请按平台选择安装包；Windows 安装包未做代码签名，首次运行可能触发 SmartScreen 提示。
+            下载对应平台的安装包即可。
+
+            Windows 首次运行时如出现 SmartScreen 提示，点击「更多信息」→「仍要运行」。
           releaseDraft: false
           prerelease: false
           generateReleaseNotes: true
