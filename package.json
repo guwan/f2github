@@ -12,7 +12,9 @@
   "packageManager": "pnpm@9.15.9",
   "scripts": {
     "dev": "vite",
+    "dev:desktop": "node scripts/dev-desktop.mjs",
     "build": "tsc --noEmit && vite build",
+    "build:desktop": "node scripts/dev-desktop.mjs --build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri",

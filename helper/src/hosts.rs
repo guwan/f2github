@@ -191,8 +191,8 @@ pub fn apply(
     dry_run: bool,
 ) -> CoreResult<(WriteOutcome, usize)> {
     let path = hosts_path();
-    let original = fs::read_to_string(&path)
-        .map_err(|error| locked(error, "读取 hosts 失败", &path))?;
+    let original =
+        fs::read_to_string(&path).map_err(|error| locked(error, "读取 hosts 失败", &path))?;
     let content = block::apply_block(&original, block_text, config.hosts.cleanup_foreign)?;
     let count = block::parse_entries(&content).len();
 

@@ -50,20 +50,19 @@ xattr -d com.apple.quarantine /Applications/f2github.app
 
 ```bash
 pnpm install
-pnpm dev              # 前端热更新（Vite :1420）
-pnpm tauri dev        # 完整桌面应用
+pnpm dev              # 仅前端热更新（Vite :1420）
+pnpm tauri dev        # 自动重建 Helper 后启动完整桌面应用
 pnpm typecheck
 cargo check --workspace
 ```
 
-构建 Helper sidecar 后再打包：
+`pnpm tauri dev` 和 `pnpm tauri build` 会先按当前 Rust host target 重建 Helper sidecar，避免用到旧二进制导致 `未知参数: --result` 之类错误。如需单独构建 Helper：
 
 ```bash
 # Windows (PowerShell)
 ./scripts/build-helper.ps1 -Target x86_64-pc-windows-msvc
 # macOS / Linux
 ./scripts/build-helper.sh aarch64-apple-darwin
-pnpm tauri build
 ```
 
 从 SVG 源文件重新生成 Tauri 图标：
