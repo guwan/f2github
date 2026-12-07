@@ -1,3 +1,4 @@
+#[cfg(any(windows, target_os = "macos"))]
 use base64::Engine;
 use f2gh_core::config::data_dir;
 use f2gh_core::error::{CoreError, CoreResult};
