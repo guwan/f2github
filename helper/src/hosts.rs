@@ -116,12 +116,15 @@ fn backup(original: &str, data_dir: &Path, keep: u32) -> CoreResult<String> {
 }
 
 /// 备份 -> 临时文件 -> fsync -> rename -> 校验；锁文件时退化为复制并记 warning。
-fn write_atomic(path: &Path, content: &str) -> CoreResult<Vec<String>> {
+/// `expect_block` 仅用于更新路径；恢复路径允许写回不含 f2github 块的原始内容。
+fn write_atomic(path: &Path, content: &str, expect_block: bool) -> CoreResult<Vec<String>> {
     let mut warnings = Vec::new();
     let tmp = path.with_extension("f2gh.tmp");
     let _ = fs::remove_file(&tmp);
     fs::write(&tmp, content).map_err(|error| locked(error, "写入临时文件失败", &tmp))?;
-    fs::File::open(&tmp)
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&tmp)
         .and_then(|file| file.sync_all())
         .map_err(|error| locked(error, "同步临时文件失败", &tmp))?;
 
@@ -130,7 +133,7 @@ fn write_atomic(path: &Path, content: &str) -> CoreResult<Vec<String>> {
         let attrs = clear_readonly(path)?;
         let copy_result = (|| -> CoreResult<()> {
             fs::copy(&tmp, path).map_err(|error| locked(error, "写入 hosts 失败", path))?;
-            let mut file = fs::OpenOptions::new()
+            let file = fs::OpenOptions::new()
                 .write(true)
                 .open(path)
                 .map_err(|error| locked(error, "打开 hosts 失败", path))?;
@@ -144,10 +147,10 @@ fn write_atomic(path: &Path, content: &str) -> CoreResult<Vec<String>> {
     }
 
     let written = fs::read(path).map_err(|error| locked(error, "读取 hosts 校验失败", path))?;
-    if written.len() != content.len() {
-        return Err(CoreError::HostsLocked("写入后文件大小校验失败".to_string()));
+    if written != content.as_bytes() {
+        return Err(CoreError::HostsLocked("写入后内容校验失败".to_string()));
     }
-    if !String::from_utf8_lossy(&written).contains(block::START_PREFIX) {
+    if expect_block && !String::from_utf8_lossy(&written).contains(block::START_PREFIX) {
         return Err(CoreError::HostsLocked(
             "写入后未找到 f2github 块".to_string(),
         ));
@@ -207,7 +210,7 @@ pub fn apply(
     }
 
     let backup_name = backup(&original, data_dir, config.hosts.backup_keep)?;
-    let mut warnings = write_atomic(&path, &content)?;
+    let mut warnings = write_atomic(&path, &content, true)?;
     warnings.extend(flush_dns());
     Ok((
         WriteOutcome {
@@ -227,7 +230,7 @@ pub fn restore(data_dir: &Path) -> CoreResult<String> {
             &last,
         )
     })?;
-    write_atomic(&hosts_path(), &content)?;
+    write_atomic(&hosts_path(), &content, false)?;
     flush_dns();
     Ok("已恢复最近备份".to_string())
 }
