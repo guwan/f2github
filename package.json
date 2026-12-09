@@ -1,7 +1,7 @@
 {
   "name": "f2github",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "description": "Fast to GitHub - 自动维护 GitHub 相关域名 hosts 记录的跨平台桌面工具",
   "license": "MIT",
