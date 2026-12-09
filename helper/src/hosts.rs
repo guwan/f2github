@@ -2,6 +2,7 @@ use f2gh_core::config::{backup_dir, Config};
 use f2gh_core::error::{CoreError, CoreResult};
 use f2gh_core::hosts as block;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub struct WriteOutcome {
@@ -87,7 +88,17 @@ fn timestamp() -> String {
     chrono::Local::now().format("%Y%m%d-%H%M%S").to_string()
 }
 
-fn backup(original: &str, data_dir: &Path, keep: u32) -> CoreResult<String> {
+/// 每次写入使用唯一临时文件，避免旧临时文件被占用或并发写入互相覆盖。
+fn temp_path(path: &Path) -> PathBuf {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or_default();
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    path.with_file_name(format!("{name}.f2gh.{}.{}.tmp", std::process::id(), stamp))
+}
+
+fn backup(original: &[u8], data_dir: &Path, keep: u32) -> CoreResult<String> {
     let dir = backup_dir(data_dir);
     fs::create_dir_all(&dir).map_err(|error| locked(error, "创建备份目录失败", &dir))?;
     let name = format!("hosts.{}", timestamp());
@@ -117,16 +128,21 @@ fn backup(original: &str, data_dir: &Path, keep: u32) -> CoreResult<String> {
 
 /// 备份 -> 临时文件 -> fsync -> rename -> 校验；锁文件时退化为复制并记 warning。
 /// `expect_block` 仅用于更新路径；恢复路径允许写回不含 f2github 块的原始内容。
-fn write_atomic(path: &Path, content: &str, expect_block: bool) -> CoreResult<Vec<String>> {
+fn write_atomic(path: &Path, content: &[u8], expect_block: bool) -> CoreResult<Vec<String>> {
     let mut warnings = Vec::new();
-    let tmp = path.with_extension("f2gh.tmp");
-    let _ = fs::remove_file(&tmp);
-    fs::write(&tmp, content).map_err(|error| locked(error, "写入临时文件失败", &tmp))?;
-    fs::OpenOptions::new()
+    let tmp = temp_path(path);
+    let mut temp_file = fs::OpenOptions::new()
         .write(true)
+        .create_new(true)
         .open(&tmp)
-        .and_then(|file| file.sync_all())
+        .map_err(|error| locked(error, "创建临时文件失败", &tmp))?;
+    temp_file
+        .write_all(content)
+        .map_err(|error| locked(error, "写入临时文件失败", &tmp))?;
+    temp_file
+        .sync_all()
         .map_err(|error| locked(error, "同步临时文件失败", &tmp))?;
+    drop(temp_file);
 
     if fs::rename(&tmp, path).is_err() {
         warnings.push("系统不允许直接替换，已改用复制写入".to_string());
@@ -142,12 +158,15 @@ fn write_atomic(path: &Path, content: &str, expect_block: bool) -> CoreResult<Ve
             Ok(())
         })();
         restore_attributes(path, attrs);
+        if copy_result.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
         copy_result?;
         let _ = fs::remove_file(&tmp);
     }
 
     let written = fs::read(path).map_err(|error| locked(error, "读取 hosts 校验失败", path))?;
-    if written != content.as_bytes() {
+    if written.as_slice() != content {
         return Err(CoreError::HostsLocked("写入后内容校验失败".to_string()));
     }
     if expect_block && !String::from_utf8_lossy(&written).contains(block::START_PREFIX) {
@@ -194,10 +213,9 @@ pub fn apply(
     dry_run: bool,
 ) -> CoreResult<(WriteOutcome, usize)> {
     let path = hosts_path();
-    let original =
-        fs::read_to_string(&path).map_err(|error| locked(error, "读取 hosts 失败", &path))?;
-    let content = block::apply_block(&original, block_text, config.hosts.cleanup_foreign)?;
-    let count = block::parse_entries(&content).len();
+    let original = fs::read(&path).map_err(|error| locked(error, "读取 hosts 失败", &path))?;
+    let content = block::apply_block_bytes(&original, block_text, config.hosts.cleanup_foreign)?;
+    let count = block::parse_entries(block_text).len();
 
     if dry_run {
         return Ok((
@@ -223,7 +241,7 @@ pub fn apply(
 
 pub fn restore(data_dir: &Path) -> CoreResult<String> {
     let last = backup_dir(data_dir).join("hosts.last");
-    let content = fs::read_to_string(&last).map_err(|error| {
+    let content = fs::read(&last).map_err(|error| {
         locked(
             format!("{error}；请先执行一次更新生成备份"),
             "读取最近备份失败",

@@ -187,6 +187,117 @@ pub fn apply_block(original: &str, block: &str, cleanup_foreign: bool) -> CoreRe
     Ok(result)
 }
 
+fn newline_bytes(text: &[u8]) -> &'static [u8] {
+    if text.windows(2).any(|window| window == b"\r\n") {
+        b"\r\n"
+    } else {
+        b"\n"
+    }
+}
+
+fn trim_newlines(text: &[u8]) -> &[u8] {
+    let mut end = text.len();
+    while end > 0 && matches!(text[end - 1], b'\r' | b'\n') {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+fn is_fastgithub_comment(line: &[u8]) -> bool {
+    line.starts_with(b"# ")
+        && line
+            .windows(b"fastgithub".len())
+            .any(|window| window.eq_ignore_ascii_case(b"fastgithub"))
+}
+
+fn count_occurrences(haystack: &[u8], needle: &[u8]) -> usize {
+    if needle.is_empty() {
+        return 0;
+    }
+    let mut count = 0;
+    let mut index = 0;
+    while index + needle.len() <= haystack.len() {
+        if &haystack[index..index + needle.len()] == needle {
+            count += 1;
+            index += needle.len();
+        } else {
+            index += 1;
+        }
+    }
+    count
+}
+
+/// 字节级清理 f2github 块；保留原始编码、BOM 和逐行换行符。
+pub fn strip_blocks_bytes(text: &[u8], cleanup_foreign: bool) -> Vec<u8> {
+    const BOM: &[u8] = b"\xEF\xBB\xBF";
+    let has_bom = text.starts_with(BOM);
+    let body = if has_bom { &text[BOM.len()..] } else { text };
+    let mut output = Vec::with_capacity(text.len());
+    if has_bom {
+        output.extend_from_slice(BOM);
+    }
+    let mut in_ours = false;
+    let mut in_foreign = false;
+    let mut start = 0;
+    while start < body.len() {
+        let end = body[start..]
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .map(|offset| start + offset + 1)
+            .unwrap_or(body.len());
+        let line = &body[start..end];
+        let content = line.strip_suffix(b"\n").unwrap_or(line);
+        let content = content.strip_suffix(b"\r").unwrap_or(content);
+
+        if content.starts_with(START_PREFIX.as_bytes()) {
+            in_ours = true;
+        } else if in_ours {
+            if content.starts_with(END_LINE.as_bytes()) {
+                in_ours = false;
+            }
+        } else if cleanup_foreign && content.starts_with(FOREIGN_START.as_bytes()) {
+            in_foreign = true;
+        } else if in_foreign {
+            if content.starts_with(FOREIGN_END.as_bytes()) {
+                in_foreign = false;
+            }
+        } else if cleanup_foreign && is_fastgithub_comment(content) {
+            // 跳过 FastGithub 写入的注释行。
+        } else {
+            output.extend_from_slice(line);
+        }
+        start = end;
+    }
+    output
+}
+
+/// 字节级生成最终内容：保留原始非 UTF-8 字节，只移除旧块并追加新块。
+pub fn apply_block_bytes(
+    original: &[u8],
+    block: &str,
+    cleanup_foreign: bool,
+) -> CoreResult<Vec<u8>> {
+    validate_block(block)?;
+    let nl = newline_bytes(original);
+    let stripped = strip_blocks_bytes(original, cleanup_foreign);
+    let base = trim_newlines(&stripped);
+    let mut result = Vec::with_capacity(base.len() + block.len() + nl.len() * 2 + 1);
+    result.extend_from_slice(base);
+    result.extend_from_slice(nl);
+    result.extend_from_slice(nl);
+    result.extend_from_slice(block.as_bytes());
+    result.extend_from_slice(nl);
+
+    if count_occurrences(&result, START_PREFIX.as_bytes()) != 1
+        || count_occurrences(&result, END_LINE.as_bytes()) != 1
+    {
+        return Err(CoreError::Internal(
+            "写入后 f2github 块边界不唯一".to_string(),
+        ));
+    }
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,5 +333,45 @@ mod tests {
     fn invalid_block_is_rejected() {
         let invalid = format!("{START_PREFIX} >>>\nnot-an-ip github.com\n{END_LINE}");
         assert!(apply_block("127.0.0.1 localhost\n", &invalid, false).is_err());
+    }
+
+    #[test]
+    fn byte_apply_preserves_non_utf8_bytes() {
+        let mut original = b"127.0.0.1 localhost\r\n# ".to_vec();
+        original.extend_from_slice(&[0xB2, 0xE2, 0xCA, 0xD4]);
+        original.extend_from_slice(b"\r\n");
+        let once = apply_block_bytes(&original, &sample_block(), false).unwrap();
+        assert!(once
+            .windows(4)
+            .any(|window| window == [0xB2, 0xE2, 0xCA, 0xD4].as_slice()));
+        assert_eq!(count_occurrences(&once, START_PREFIX.as_bytes()), 1);
+        let twice = apply_block_bytes(&once, &sample_block(), false).unwrap();
+        assert_eq!(once, twice);
+    }
+
+    #[test]
+    fn byte_apply_matches_text_apply_for_utf8() {
+        let original = "# comment\r\n127.0.0.1 localhost\r\n";
+        let text = apply_block(original, &sample_block(), false).unwrap();
+        let bytes = apply_block_bytes(original.as_bytes(), &sample_block(), false).unwrap();
+        assert_eq!(bytes, text.as_bytes());
+    }
+
+    #[test]
+    fn byte_strip_removes_all_blocks() {
+        let original = "127.0.0.1 localhost\n";
+        let once = apply_block_bytes(original.as_bytes(), &sample_block(), false).unwrap();
+        let restored = strip_blocks_bytes(&once, false);
+        assert!(!String::from_utf8_lossy(&restored).contains(START_PREFIX));
+        assert!(String::from_utf8_lossy(&restored).contains("127.0.0.1 localhost"));
+    }
+
+    #[test]
+    fn byte_apply_respects_foreign_cleanup_flag() {
+        let original = b"# GitHub520 Host Start\n1.2.3.4 github.com\n# GitHub520 Host End\n";
+        let kept = apply_block_bytes(original, &sample_block(), false).unwrap();
+        assert!(String::from_utf8_lossy(&kept).contains(FOREIGN_START));
+        let cleaned = apply_block_bytes(original, &sample_block(), true).unwrap();
+        assert!(!String::from_utf8_lossy(&cleaned).contains(FOREIGN_START));
     }
 }

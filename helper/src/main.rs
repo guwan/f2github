@@ -264,7 +264,9 @@ fn restore(args: &[String]) -> CoreResult<Output> {
 }
 
 fn status() -> CoreResult<Output> {
-    let text = fs::read_to_string(hosts::hosts_path()).unwrap_or_default();
+    let text = fs::read(hosts::hosts_path())
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .unwrap_or_default();
     let mut output = Output::success();
     output.version = Some(VERSION.to_string());
     output.schedule_installed = Some(data_dir().join("schedule.json").exists());
