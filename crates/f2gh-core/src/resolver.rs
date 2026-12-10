@@ -281,6 +281,7 @@ async fn fetch_doh(
         let url = format!("{provider}?name={domain}&type=A");
         let value: serde_json::Value = http
             .get(&url)
+            .header("accept", "application/dns-json")
             .send()
             .await
             .map_err(|error| error.to_string())?

@@ -40,6 +40,7 @@ fn doh() -> Vec<String> {
     vec![
         "https://doh.pub/dns-query".to_string(),
         "https://dns.alidns.com/resolve".to_string(),
+        "https://doh.360.cn/resolve".to_string(),
     ]
 }
 fn interval() -> u32 {
