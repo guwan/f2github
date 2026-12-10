@@ -27,7 +27,7 @@ export const STAGE_LABEL: Record<string, string> = {
 
 export const ERROR_HINT: Record<string, string> = {
   E1001: '镜像与 DoH 均不可达，请检查网络；可切到纯 DNS 模式或稍后重试。',
-  E1002: '候选 IP 全部不可用，本次未覆盖现有记录。',
+  E1002: '没有可用 IP：所有候选都未通过 TCP/TLS/HTTP 探测，本次未改动 hosts；可在域名明细查看每条原因。',
   E1003: '已取消授权，原有 hosts 记录保持不变。',
   E1004: 'hosts 无法写入。请确认应用以管理员身份运行，或关闭占用/拦截 hosts 的安全软件后重试。',
   E1005: '计划任务注册失败，请查看原文或使用手动命令。',

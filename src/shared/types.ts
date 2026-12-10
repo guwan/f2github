@@ -7,6 +7,7 @@ export interface ProbeRow {
   ip: string | null;
   ms: number | null;
   ok: boolean;
+  reason?: string | null;
 }
 
 export interface UpdateReport {

@@ -32,10 +32,18 @@ pub fn plan(
         .collect();
     entries.sort_by(|left, right| left.0.cmp(&right.0));
 
+    let old = hosts::parse_entries(existing);
+    let successful: HashMap<String, String> = entries.iter().cloned().collect();
+    for (domain, ip) in &old {
+        if !successful.contains_key(domain) {
+            entries.push((domain.clone(), ip.clone()));
+        }
+    }
+    entries.sort_by(|left, right| left.0.cmp(&right.0));
+
     let block = hosts::build_block(&entries, timestamp);
     hosts::validate_block(&block)?;
 
-    let old = hosts::parse_entries(existing);
     let new: HashMap<String, String> = entries.iter().cloned().collect();
     let added = new
         .keys()
@@ -61,4 +69,41 @@ pub fn plan(
         removed,
         warnings,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::ProbeRow;
+
+    fn row(domain: &str, ip: &str, ms: Option<f64>, ok: bool) -> ProbeRow {
+        ProbeRow {
+            domain: domain.to_string(),
+            ip: Some(ip.to_string()),
+            ms,
+            ok,
+            reason: None,
+        }
+    }
+
+    #[test]
+    fn plan_keeps_previous_entry_for_failed_domain() {
+        let existing = concat!(
+            "# >>> f2github start · v1 · 2026-12-04 10:00 >>>\n",
+            "1.2.3.4       github.com\n",
+            "# <<< f2github end\n",
+        );
+        let rows = vec![
+            row("github.com", "9.9.9.9", None, false),
+            row("api.github.com", "5.6.7.8", Some(12.5), true),
+        ];
+        let plan = plan(&rows, existing, "2026-12-05T00:00:00Z", Vec::new()).unwrap();
+
+        assert_eq!(plan.count, 2);
+        assert!(plan.block.contains("1.2.3.4"));
+        assert!(plan.block.contains("github.com"));
+        assert!(plan.block.contains("5.6.7.8"));
+        assert!(plan.block.contains("api.github.com"));
+        assert_eq!(plan.removed, 0);
+    }
 }

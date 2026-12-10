@@ -95,6 +95,7 @@ async fn probe_one(candidate: &Candidate, settings: &ProbeSettings, cache: &Cach
             ip: Some(candidate.ip.clone()),
             ms: None,
             ok: false,
+            reason: Some("近期探测失败，TTL 内跳过".to_string()),
         };
     }
 
@@ -106,41 +107,54 @@ async fn probe_one(candidate: &Candidate, settings: &ProbeSettings, cache: &Cach
                 ip: Some(candidate.ip.clone()),
                 ms: None,
                 ok: false,
+                reason: Some("候选 IP 格式无效".to_string()),
             }
         }
     };
     let address = SocketAddr::new(ip, 443);
     let url = format!("https://{}/", candidate.domain);
     let mut best: Option<f64> = None;
+    let mut reason = "TCP 443 连接失败或超时".to_string();
 
     for _ in 0..settings.attempts.max(1) {
-        let tcp = tokio::time::timeout(
+        match tokio::time::timeout(
             Duration::from_millis(settings.tcp_timeout_ms),
             tokio::net::TcpStream::connect(address),
         )
-        .await;
-        if tcp.is_err() || tcp.ok().and_then(|result| result.ok()).is_none() {
-            continue;
+        .await
+        {
+            Ok(Ok(stream)) => drop(stream),
+            _ => {
+                reason = "TCP 443 连接失败或超时".to_string();
+                continue;
+            }
         }
 
-        let client = ClientBuilder::new()
+        let client = match ClientBuilder::new()
             .no_proxy()
             .resolve(&candidate.domain, address)
             .connect_timeout(Duration::from_millis(settings.tls_timeout_ms))
             .timeout(Duration::from_millis(
                 settings.tls_timeout_ms + settings.http_timeout_ms,
             ))
-            .build();
-        let client = match client {
+            .build()
+        {
             Ok(client) => client,
-            Err(_) => continue,
+            Err(_) => {
+                reason = "HTTPS 客户端创建失败".to_string();
+                continue;
+            }
         };
 
         let started = Instant::now();
-        let result = client.request(Method::HEAD, &url).send().await;
-        if result.is_ok() {
-            let elapsed = started.elapsed().as_secs_f64() * 1000.0;
-            best = Some(best.map_or(elapsed, |value| value.min(elapsed)));
+        match client.request(Method::HEAD, &url).send().await {
+            Ok(_) => {
+                let elapsed = started.elapsed().as_secs_f64() * 1000.0;
+                best = Some(best.map_or(elapsed, |value| value.min(elapsed)));
+            }
+            Err(_) => {
+                reason = "TLS 握手或 HTTP 请求失败".to_string();
+            }
         }
     }
 
@@ -152,6 +166,7 @@ async fn probe_one(candidate: &Candidate, settings: &ProbeSettings, cache: &Cach
                 ip: Some(candidate.ip.clone()),
                 ms: Some(ms),
                 ok: true,
+                reason: None,
             }
         }
         None => {
@@ -161,6 +176,7 @@ async fn probe_one(candidate: &Candidate, settings: &ProbeSettings, cache: &Cach
                 ip: Some(candidate.ip.clone()),
                 ms: None,
                 ok: false,
+                reason: Some(reason),
             }
         }
     }

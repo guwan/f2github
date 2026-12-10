@@ -198,7 +198,7 @@ export function SettingsPage() {
           <Field label="全量扫描最小间隔（秒）"><input className="input" type="number" min={60} value={draft.probe.sweepThrottleSec} onChange={(e) => patchProbe('sweepThrottleSec', Number(e.target.value))} /></Field>
           <Field label="失败缓存（秒）"><input className="input" type="number" min={1} value={draft.probe.failureTtlSec} onChange={(e) => patchProbe('failureTtlSec', Number(e.target.value))} /></Field>
         </div>
-        <Field label="DoH 服务" hint="每行一个；单个服务失败不影响其他服务。">
+        <Field label="DoH 服务" hint="每行一个；可加入 https://cloudflare-dns.com/dns-query 等 RFC8484 服务，单个失败不影响其他服务。">
           <textarea
             className="input mono"
             rows={2}

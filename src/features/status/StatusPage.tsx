@@ -121,7 +121,12 @@ export function StatusPage() {
                     <td className="mono">{row.ip ?? '—'}</td>
                     <td className="mono">{row.ms === null ? '—' : `${Math.round(row.ms)} ms`}</td>
                     <td>
-                      <span className={`pill ${row.ok ? 'pill-ok' : 'pill-warn'}`}>{row.ok ? '可用' : 'E1002'}</span>
+                      <span className={`pill ${row.ok ? 'pill-ok' : 'pill-warn'}`} title={row.reason ?? undefined}>
+                        {row.ok ? '可用' : '不可达'}
+                      </span>
+                      {!row.ok && row.reason && (
+                        <div><small className="muted">{row.reason}</small></div>
+                      )}
                     </td>
                   </tr>
                 ))}

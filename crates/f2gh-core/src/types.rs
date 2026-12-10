@@ -15,6 +15,8 @@ pub struct ProbeRow {
     pub ip: Option<String>,
     pub ms: Option<f64>,
     pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
