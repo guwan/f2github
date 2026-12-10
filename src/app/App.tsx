@@ -79,7 +79,7 @@ export default function App() {
         </nav>
         <div className="sidebar-foot">
           <span className="status-dot" />
-          v1.0.1 · MIT
+          v1.0.2 · MIT
         </div>
       </aside>
 
