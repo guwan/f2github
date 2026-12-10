@@ -120,8 +120,20 @@ pub fn parse_entries(text: &str) -> HashMap<String, String> {
     entries
 }
 
+fn display_timestamp(timestamp: &str) -> String {
+    chrono::DateTime::parse_from_rfc3339(timestamp)
+        .map(|value| {
+            value
+                .with_timezone(&chrono::Local)
+                .format("%Y-%m-%d %H:%M")
+                .to_string()
+        })
+        .unwrap_or_else(|_| timestamp.to_string())
+}
+
 pub fn build_block(entries: &[(String, String)], timestamp: &str) -> String {
-    let mut block = format!("{START_PREFIX} · v1 · {timestamp} >>>\n");
+    let shown = display_timestamp(timestamp);
+    let mut block = format!("{START_PREFIX} · v1 · {shown} >>>\n");
     for (domain, ip) in entries {
         block.push_str(&format!("{ip:<15}    {domain}\n"));
     }
@@ -317,6 +329,24 @@ mod tests {
         assert_eq!(once, twice);
         assert_eq!(once.matches(START_PREFIX).count(), 1);
         assert_eq!(parse_entries(&once).len(), 1);
+    }
+
+    #[test]
+    fn block_timestamp_is_human_readable() {
+        let timestamp = "2026-12-05T00:00:00.123456789+00:00";
+        let block = build_block(
+            &[("github.com".to_string(), "20.205.243.166".to_string())],
+            timestamp,
+        );
+        let header = block.lines().next().unwrap();
+        let expected = chrono::DateTime::parse_from_rfc3339(timestamp)
+            .unwrap()
+            .with_timezone(&chrono::Local)
+            .format("%Y-%m-%d %H:%M")
+            .to_string();
+        assert_eq!(header, format!("{START_PREFIX} · v1 · {expected} >>>"));
+        assert!(!header.contains('T'));
+        assert!(!header.contains('+'));
     }
 
     #[test]
