@@ -7,7 +7,7 @@ use std::time::Duration;
 use tracing::warn;
 
 /// 内置候选池只覆盖核心域名；所有候选（含内置）仍必须经过三段探测。
-pub const CORE_DOMAINS: [&str; 9] = [
+pub const CORE_DOMAINS: [&str; 10] = [
     "github.com",
     "api.github.com",
     "gist.github.com",
@@ -16,12 +16,13 @@ pub const CORE_DOMAINS: [&str; 9] = [
     "avatars.githubusercontent.com",
     "camo.githubusercontent.com",
     "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
     "github.githubassets.com",
 ];
 
 const MAX_CANDIDATES_PER_DOMAIN: usize = 12;
 
-const BUILTIN: [(&str, &[&str]); 9] = [
+const BUILTIN: [(&str, &[&str]); 10] = [
     (
         "github.com",
         &[
@@ -88,6 +89,15 @@ const BUILTIN: [(&str, &[&str]); 9] = [
     ),
     (
         "objects.githubusercontent.com",
+        &[
+            "185.199.108.133",
+            "185.199.109.133",
+            "185.199.110.133",
+            "185.199.111.133",
+        ],
+    ),
+    (
+        "release-assets.githubusercontent.com",
         &[
             "185.199.108.133",
             "185.199.109.133",
