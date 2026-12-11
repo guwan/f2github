@@ -155,6 +155,8 @@ pub struct UiConfig {
     pub close_to_tray: bool,
     #[serde(default, alias = "autostart")]
     pub autostart: bool,
+    #[serde(default, alias = "auto_check_update")]
+    pub auto_check_update: bool,
     #[serde(default = "locale")]
     pub locale: String,
 }
@@ -169,6 +171,7 @@ impl Default for UiConfig {
             start_minimized: false,
             close_to_tray: true,
             autostart: false,
+            auto_check_update: false,
             locale: locale(),
         }
     }

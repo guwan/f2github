@@ -1,4 +1,7 @@
 import { create } from 'zustand';
+import { getVersion } from '@tauri-apps/api/app';
+import { relaunch } from '@tauri-apps/plugin-process';
+import { check, type Update } from '@tauri-apps/plugin-updater';
 import { api, toMessage } from '../shared/ipc';
 import type {
   AppErrorPayload,
@@ -21,6 +24,37 @@ import type {
 const MAX_LOGS = 5000;
 let logId = 0;
 
+export type AppUpdatePhase =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'downloading'
+  | 'restarting'
+  | 'uptodate'
+  | 'error';
+
+export interface AppUpdateState {
+  phase: AppUpdatePhase;
+  currentVersion: string | null;
+  newVersion: string | null;
+  notes: string | null;
+  downloaded: number;
+  total: number;
+  message: string | null;
+}
+
+const initialAppUpdate = (): AppUpdateState => ({
+  phase: 'idle',
+  currentVersion: null,
+  newVersion: null,
+  notes: null,
+  downloaded: 0,
+  total: 0,
+  message: null,
+});
+
+let pendingAppUpdate: Update | null = null;
+
 interface AppStore {
   loading: boolean;
   state: AppStateView | null;
@@ -32,6 +66,8 @@ interface AppStore {
   preview: Preview | null;
   diagnostics: Diagnostics | null;
   backups: BackupInfo[];
+  appUpdate: AppUpdateState;
+  updateBannerDismissed: boolean;
 
   load: () => Promise<void>;
   dismissError: () => void;
@@ -52,6 +88,9 @@ interface AppStore {
   refreshBackups: () => Promise<void>;
   refreshDiagnostics: () => Promise<void>;
   openPath: (target: 'logDir' | 'configDir' | 'hostsDir' | 'appDir') => Promise<void>;
+  checkForAppUpdate: () => Promise<void>;
+  installAppUpdate: () => Promise<void>;
+  dismissUpdateBanner: () => void;
 }
 
 export const useAppStore = create<AppStore>((set, get) => ({
@@ -65,6 +104,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
   preview: null,
   diagnostics: null,
   backups: [],
+  appUpdate: initialAppUpdate(),
+  updateBannerDismissed: false,
 
   load: async () => {
     set({ loading: true });
@@ -196,4 +237,60 @@ export const useAppStore = create<AppStore>((set, get) => ({
       set({ error: toMessage(error) });
     }
   },
+
+  checkForAppUpdate: async () => {
+    const { appUpdate } = get();
+    if (appUpdate.phase === 'checking' || appUpdate.phase === 'downloading' || appUpdate.phase === 'restarting') {
+      return;
+    }
+    set({ updateBannerDismissed: false, appUpdate: { ...initialAppUpdate(), phase: 'checking' } });
+    try {
+      const currentVersion = await getVersion();
+      const update = await check();
+      pendingAppUpdate = update;
+      set({
+        appUpdate: update
+          ? {
+              phase: 'available',
+              currentVersion: update.currentVersion ?? currentVersion,
+              newVersion: update.version,
+              notes: update.body ?? null,
+              downloaded: 0,
+              total: 0,
+              message: null,
+            }
+          : { phase: 'uptodate', currentVersion, newVersion: null, notes: null, downloaded: 0, total: 0, message: null },
+      });
+    } catch (error) {
+      set({ appUpdate: { ...initialAppUpdate(), phase: 'error', message: toMessage(error).message } });
+    }
+  },
+
+  installAppUpdate: async () => {
+    const update = pendingAppUpdate;
+    const { appUpdate } = get();
+    if (!update || appUpdate.phase === 'downloading' || appUpdate.phase === 'restarting') {
+      return;
+    }
+    set({ appUpdate: { ...appUpdate, phase: 'downloading', downloaded: 0, total: 0, message: null } });
+    try {
+      await update.downloadAndInstall((event) => {
+        if (event.event === 'Started') {
+          set((prev) => ({ appUpdate: { ...prev.appUpdate, total: event.data.contentLength ?? 0 } }));
+        } else if (event.event === 'Progress') {
+          set((prev) => ({
+            appUpdate: { ...prev.appUpdate, downloaded: prev.appUpdate.downloaded + event.data.chunkLength },
+          }));
+        }
+      });
+      set((prev) => ({
+        appUpdate: { ...prev.appUpdate, phase: 'restarting', message: '更新包已安装，正在重启应用…' },
+      }));
+      await relaunch();
+    } catch (error) {
+      set((prev) => ({ appUpdate: { ...prev.appUpdate, phase: 'error', message: toMessage(error).message } }));
+    }
+  },
+
+  dismissUpdateBanner: () => set({ updateBannerDismissed: true }),
 }));

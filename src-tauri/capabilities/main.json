@@ -9,6 +9,7 @@
     "core:window:allow-show",
     "core:window:allow-hide",
     "autostart:default",
-    "updater:default"
+    "updater:default",
+    "process:allow-restart"
   ]
 }

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { ExternalLink, FolderOpen, RefreshCw } from 'lucide-react';
 import { useAppStore } from '../../app/store';
+import { formatBytes } from '../../shared/format';
 import logoUrl from '../../../assets/logo.svg';
 
 export function AboutPage() {
@@ -8,6 +9,9 @@ export function AboutPage() {
   const state = useAppStore((s) => s.state);
   const refreshDiagnostics = useAppStore((s) => s.refreshDiagnostics);
   const openPath = useAppStore((s) => s.openPath);
+  const appUpdate = useAppStore((s) => s.appUpdate);
+  const checkForAppUpdate = useAppStore((s) => s.checkForAppUpdate);
+  const installAppUpdate = useAppStore((s) => s.installAppUpdate);
 
   useEffect(() => {
     void refreshDiagnostics();
@@ -37,6 +41,52 @@ export function AboutPage() {
           <RefreshCw size={15} /> 刷新
         </button>
       </header>
+
+      <div className="card">
+        <div className="card-title"><h2>软件更新</h2><span className="muted">来自 GitHub Releases</span></div>
+        {appUpdate.phase === 'idle' && <p className="muted">点击“检查更新”查询 GitHub 上的最新版本。</p>}
+        {appUpdate.phase === 'checking' && <p className="muted">正在检查更新…</p>}
+        {appUpdate.phase === 'uptodate' && (
+          <p>当前已是最新版本（v{appUpdate.currentVersion ?? diagnostics?.appVersion ?? '—'}）。</p>
+        )}
+        {appUpdate.phase === 'available' && (
+          <p>
+            发现新版本 <strong>v{appUpdate.newVersion}</strong>
+            （当前 v{appUpdate.currentVersion ?? diagnostics?.appVersion ?? '—'}）。
+            {appUpdate.notes && <> 更新说明：{appUpdate.notes}</>}
+          </p>
+        )}
+        {appUpdate.phase === 'downloading' && (
+          <div>
+            <p className="muted">正在下载 v{appUpdate.newVersion}…</p>
+            <div className="progress">
+              <div
+                className="progress-fill"
+                style={{ width: appUpdate.total ? `${Math.min(100, Math.round((appUpdate.downloaded / appUpdate.total) * 100))}%` : '25%' }}
+              />
+            </div>
+            <div className="progress-meta">
+              <span>{formatBytes(appUpdate.downloaded)}</span>
+              <span>{appUpdate.total > 0 ? formatBytes(appUpdate.total) : '…'}</span>
+            </div>
+          </div>
+        )}
+        {appUpdate.phase === 'restarting' && <p>{appUpdate.message ?? '更新包已安装，正在重启应用…'}</p>}
+        {appUpdate.phase === 'error' && <p>检查或下载失败：{appUpdate.message ?? '未知错误'}</p>}
+        <div className="row-actions">
+          {(appUpdate.phase === 'idle' || appUpdate.phase === 'uptodate' || appUpdate.phase === 'error') && (
+            <button type="button" className="btn btn-small" onClick={() => void checkForAppUpdate()}>
+              检查更新
+            </button>
+          )}
+          {appUpdate.phase === 'available' && (
+            <button type="button" className="btn btn-small btn-primary" onClick={() => void installAppUpdate()}>
+              下载并安装
+            </button>
+          )}
+        </div>
+        <p className="muted">更新包经签名校验后自动安装并重启；可在设置页开启“启动时自动检查更新”，默认关闭。</p>
+      </div>
 
       <div className="card">
         <div className="card-title"><h2>诊断信息</h2><span className="muted">仅保存在本地</span></div>

@@ -176,6 +176,9 @@ button { cursor: pointer; }
   z-index: 30;
 }
 .toast-error { border-left: 3px solid var(--danger); }
+.toast-update { border-left: 3px solid var(--ok); }
+.toast-update strong { color: var(--ok); }
+.toast-actions { display: flex; flex-direction: column; gap: 6px; justify-content: center; }
 .toast strong { font-size: 11px; color: var(--danger); }
 .toast p { margin: 3px 0; font-size: 12px; }
 .toast small { color: var(--muted); }

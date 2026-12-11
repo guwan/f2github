@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { listenUpdateEvents } from '../shared/ipc';
-import { ERROR_HINT } from '../shared/format';
+import { ERROR_HINT, formatBytes } from '../shared/format';
 import { routes, type TabId } from './routes';
 import { useAppStore } from './store';
 import { StatusPage } from '../features/status/StatusPage';
@@ -22,6 +22,21 @@ export default function App() {
   const handleLog = useAppStore((s) => s.handleLog);
   const handleDone = useAppStore((s) => s.handleDone);
   const setError = useAppStore((s) => s.setError);
+  const state = useAppStore((s) => s.state);
+  const appUpdate = useAppStore((s) => s.appUpdate);
+  const updateBannerDismissed = useAppStore((s) => s.updateBannerDismissed);
+  const checkForAppUpdate = useAppStore((s) => s.checkForAppUpdate);
+  const installAppUpdate = useAppStore((s) => s.installAppUpdate);
+  const dismissUpdateBanner = useAppStore((s) => s.dismissUpdateBanner);
+  const autoCheckDone = useRef(false);
+
+  // 自动检查更新：仅在应用启动时按配置检查一次，不做周期轮询。
+  useEffect(() => {
+    if (!autoCheckDone.current && state?.config.ui.autoCheckUpdate) {
+      autoCheckDone.current = true;
+      void checkForAppUpdate();
+    }
+  }, [state?.config.ui.autoCheckUpdate, checkForAppUpdate]);
 
   useEffect(() => {
     let cancelled = false;
@@ -89,6 +104,49 @@ export default function App() {
         {tab === 'log' && <LogPage />}
         {tab === 'about' && <AboutPage />}
       </main>
+
+      {appUpdate.phase === 'available' && !updateBannerDismissed && (
+        <div className="toast toast-update" role="status">
+          <div>
+            <strong>发现新版本 v{appUpdate.newVersion}</strong>
+            <p>当前版本 v{appUpdate.currentVersion}，是否下载并安装？</p>
+            {appUpdate.notes && <small>{appUpdate.notes}</small>}
+          </div>
+          <div className="toast-actions">
+            <button type="button" className="btn btn-small btn-primary" onClick={() => void installAppUpdate()}>
+              更新并重启
+            </button>
+            <button type="button" className="btn btn-small" onClick={dismissUpdateBanner}>
+              忽略
+            </button>
+          </div>
+        </div>
+      )}
+      {appUpdate.phase === 'downloading' && (
+        <div className="toast toast-update" role="status">
+          <div>
+            <strong>正在下载更新 v{appUpdate.newVersion}</strong>
+            <div className="progress" style={{ marginTop: 6 }}>
+              <div
+                className="progress-fill"
+                style={{ width: appUpdate.total ? `${Math.min(100, Math.round((appUpdate.downloaded / appUpdate.total) * 100))}%` : '25%' }}
+              />
+            </div>
+            <small>
+              {formatBytes(appUpdate.downloaded)}
+              {appUpdate.total > 0 && ` / ${formatBytes(appUpdate.total)}`}
+            </small>
+          </div>
+        </div>
+      )}
+      {appUpdate.phase === 'restarting' && (
+        <div className="toast toast-update" role="status">
+          <div>
+            <strong>更新已安装</strong>
+            <p>{appUpdate.message ?? '正在重启应用…'}</p>
+          </div>
+        </div>
+      )}
 
       {error && (
         <div className="toast toast-error" role="alert">

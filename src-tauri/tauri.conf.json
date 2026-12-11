@@ -58,7 +58,7 @@
   "plugins": {
     "updater": {
       "endpoints": ["https://github.com/guwan/f2github/releases/latest/download/latest.json"],
-      "dialog": true,
+      "dialog": false,
       "pubkey": "RWRdROwUYidVeIdoVhM6Vh5b6GP+q5Qa8DGPNx3EdyLY1NubhEvkCzct"
     }
   }

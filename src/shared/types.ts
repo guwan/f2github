@@ -78,6 +78,7 @@ export interface UiConfig {
   startMinimized: boolean;
   closeToTray: boolean;
   autostart: boolean;
+  autoCheckUpdate: boolean;
   locale: 'zh-CN' | 'en-US';
 }
 

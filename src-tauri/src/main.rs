@@ -50,6 +50,7 @@ fn main() {
             None,
         ))
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let data_dir = config::data_dir();
             let loaded = config::load(&data_dir);

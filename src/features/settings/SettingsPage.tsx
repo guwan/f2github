@@ -221,6 +221,14 @@ export function SettingsPage() {
         <label className="switch-row">
           <input
             type="checkbox"
+            checked={draft.ui.autoCheckUpdate}
+            onChange={(event) => setDraft({ ...draft, ui: { ...draft.ui, autoCheckUpdate: event.target.checked } })}
+          />
+          <span>启动时自动检查更新（仅启动时检查一次）</span>
+        </label>
+        <label className="switch-row">
+          <input
+            type="checkbox"
             checked={draft.ui.startMinimized}
             onChange={(event) => setDraft({ ...draft, ui: { ...draft.ui, startMinimized: event.target.checked } })}
           />
